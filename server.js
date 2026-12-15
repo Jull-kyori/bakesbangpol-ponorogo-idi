@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const multer = require('multer');
+const mysql = require('mysql2/promise');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -16,7 +17,9 @@ if (fs.existsSync(envPath)) {
 const PORT = Number(process.env.PORT || 3100);
 const ADMIN_PASSWORD = process.env.IDI_ADMIN_PASSWORD || '';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const IS_VERCEL = process.env.VERCEL === '1';
 const SESSION_MS = 8 * 60 * 60 * 1000;
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(`idi-session:${ADMIN_PASSWORD}`).digest('hex');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data');
 const SOURCE_DATA_FILE = path.join(DATA_DIR, 'idi.json');
@@ -24,23 +27,33 @@ const STATE_FILE = path.join(DATA_DIR, 'idi-state.json');
 const LEGACY_AUDIT_FILE = path.join(DATA_DIR, 'idi-audit.log');
 const UPLOAD_DIR = path.join(PUBLIC_DIR, 'uploads', 'idi');
 const ASPECTS = new Set(['Kebebasan Sipil', 'Kesetaraan Politik', 'Lembaga Demokrasi']);
-const sessions = new Map();
+
+const MYSQL_URL = process.env.MYSQL_URL || process.env.DATABASE_URL || '';
+const USE_MYSQL = Boolean(MYSQL_URL || process.env.MYSQL_HOST);
+
 const loginAttempts = new Map();
 const loginWindows = new Map();
 let writeQueue = Promise.resolve();
+let mysqlPool = null;
+let mysqlInitPromise = null;
 
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) throw new Error('PORT harus berupa angka antara 1 dan 65535.');
 if (IS_PRODUCTION) {
   if (ADMIN_PASSWORD.length < 16 || ADMIN_PASSWORD.startsWith('ganti_dengan_')) {
     throw new Error('Production requires IDI_ADMIN_PASSWORD with at least 16 characters.');
   }
-  if (process.env.COOKIE_SECURE !== 'true') {
+  if (process.env.COOKIE_SECURE !== 'true' && !IS_VERCEL) {
     throw new Error('Production requires COOKIE_SECURE=true behind HTTPS.');
   }
 }
 if (!ADMIN_PASSWORD) console.warn('[Peringatan] IDI_ADMIN_PASSWORD belum diatur; login admin dinonaktifkan.');
+if (IS_VERCEL && !USE_MYSQL) {
+  console.warn('[Peringatan] Berjalan di Vercel tanpa konfigurasi MySQL (MYSQL_URL / MYSQL_HOST). Penulisan data tidak akan tersimpan.');
+}
 
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+if (!USE_MYSQL && !IS_VERCEL) {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+}
 
 function validateDataset(data) {
   if (
@@ -70,16 +83,210 @@ function readLegacyAudit() {
 }
 
 function readAppState() {
-  if (fs.existsSync(STATE_FILE)) {
+  if (!USE_MYSQL && fs.existsSync(STATE_FILE)) {
     const state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
     validateDataset(state.dataset);
     if (!Array.isArray(state.audit)) throw new Error('Riwayat audit E-IDI tidak valid.');
     return state;
   }
-  return { dataset: validateDataset(JSON.parse(fs.readFileSync(SOURCE_DATA_FILE, 'utf8'))), audit: readLegacyAudit() };
+  return {
+    dataset: validateDataset(JSON.parse(fs.readFileSync(SOURCE_DATA_FILE, 'utf8'))),
+    audit: USE_MYSQL ? [] : readLegacyAudit()
+  };
 }
 
-let appState = readAppState();
+let appState = USE_MYSQL ? null : readAppState();
+
+function getMysqlPool() {
+  if (mysqlPool) return mysqlPool;
+  const sslConfig = process.env.MYSQL_SSL === 'true' ? { rejectUnauthorized: false } : undefined;
+  if (MYSQL_URL) {
+    mysqlPool = mysql.createPool({
+      uri: MYSQL_URL,
+      waitForConnections: true,
+      connectionLimit: 5,
+      ssl: sslConfig
+    });
+  } else {
+    mysqlPool = mysql.createPool({
+      host: process.env.MYSQL_HOST,
+      port: Number(process.env.MYSQL_PORT || 3306),
+      user: process.env.MYSQL_USER,
+      password: process.env.MYSQL_PASSWORD || '',
+      database: process.env.MYSQL_DATABASE || 'bakesbangpol_idi',
+      waitForConnections: true,
+      connectionLimit: 5,
+      ssl: sslConfig
+    });
+  }
+  return mysqlPool;
+}
+
+function toMysqlDatetime(date) {
+  return new Date(date).toISOString().slice(0, 23).replace('T', ' ');
+}
+
+async function ensureMysqlReady() {
+  if (!USE_MYSQL) return null;
+  if (mysqlInitPromise) return mysqlInitPromise;
+
+  mysqlInitPromise = (async () => {
+    const pool = getMysqlPool();
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS idi_meta (
+        id TINYINT UNSIGNED NOT NULL DEFAULT 1,
+        tahun SMALLINT UNSIGNED NOT NULL,
+        periode_data SMALLINT UNSIGNED NOT NULL,
+        skor_total DECIMAL(5,2) NOT NULL,
+        sumber_tren VARCHAR(255) NOT NULL DEFAULT '',
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS idi_aspek (
+        kode VARCHAR(50) NOT NULL,
+        romawi VARCHAR(20) NOT NULL,
+        judul VARCHAR(100) NOT NULL,
+        singkat VARCHAR(100) NOT NULL,
+        deskripsi VARCHAR(255) NOT NULL,
+        skor DECIMAL(5,2) NOT NULL,
+        ikon VARCHAR(60) NOT NULL,
+        urutan TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        PRIMARY KEY (kode)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS idi_tren (
+        tahun SMALLINT UNSIGNED NOT NULL,
+        nilai DECIMAL(5,2) NOT NULL,
+        PRIMARY KEY (tahun)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS idi_indikator (
+        id VARCHAR(32) NOT NULL,
+        aspek VARCHAR(50) NOT NULL,
+        indikator VARCHAR(200) NOT NULL,
+        catatan TEXT NOT NULL,
+        skor DECIMAL(5,2) NOT NULL,
+        dokumen VARCHAR(255) NOT NULL DEFAULT '',
+        dokumen_nama VARCHAR(120) NOT NULL DEFAULT '',
+        updated_at DATETIME(3) NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_idi_indikator_aspek (aspek),
+        KEY idx_idi_indikator_updated (updated_at),
+        CONSTRAINT fk_idi_indikator_aspek
+          FOREIGN KEY (aspek) REFERENCES idi_aspek (kode)
+          ON UPDATE CASCADE
+          ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS idi_dokumen (
+        id VARCHAR(32) NOT NULL,
+        mime_type VARCHAR(64) NOT NULL,
+        filename VARCHAR(120) NOT NULL,
+        data MEDIUMBLOB NOT NULL,
+        created_at DATETIME(3) NOT NULL,
+        PRIMARY KEY (id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS idi_audit (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        occurred_at DATETIME(3) NOT NULL,
+        actor_ip VARCHAR(64) NOT NULL DEFAULT '',
+        action ENUM('TAMBAH', 'UBAH', 'HAPUS') NOT NULL,
+        detail VARCHAR(500) NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_idi_audit_occurred (occurred_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    const [metaRows] = await pool.query('SELECT id FROM idi_meta LIMIT 1');
+    if (metaRows.length === 0) {
+      const seed = validateDataset(JSON.parse(fs.readFileSync(SOURCE_DATA_FILE, 'utf8')));
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        await conn.query(
+          'INSERT IGNORE INTO idi_meta (id, tahun, periode_data, skor_total, sumber_tren) VALUES (1, ?, ?, ?, ?)',
+          [seed.tahun, seed.periodeData, seed.skorTotal, seed.sumberTren || '']
+        );
+        for (let i = 0; i < seed.aspek.length; i++) {
+          const a = seed.aspek[i];
+          await conn.query(
+            'INSERT IGNORE INTO idi_aspek (kode, romawi, judul, singkat, deskripsi, skor, ikon, urutan) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [a.kode, a.romawi, a.judul, a.singkat, a.deskripsi, a.skor, a.ikon, i + 1]
+          );
+        }
+        for (const t of seed.tren) {
+          await conn.query('INSERT IGNORE INTO idi_tren (tahun, nilai) VALUES (?, ?)', [t.tahun, t.nilai]);
+        }
+        for (const item of seed.indikator) {
+          await conn.query(
+            'INSERT IGNORE INTO idi_indikator (id, aspek, indikator, catatan, skor, dokumen, dokumen_nama, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [item.id, item.aspek, item.indikator, item.catatan || '', item.skor, item.dokumen || '', item.dokumenNama || '', toMysqlDatetime(item.updatedAt || Date.now())]
+          );
+        }
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+    }
+    return pool;
+  })().catch((err) => {
+    mysqlInitPromise = null;
+    throw err;
+  });
+
+  return mysqlInitPromise;
+}
+
+async function getDataset() {
+  if (!USE_MYSQL) return appState.dataset;
+  const pool = await ensureMysqlReady();
+  const [[metaRows], [aspekRows], [trenRows], [indikatorRows]] = await Promise.all([
+    pool.query('SELECT tahun, periode_data, skor_total, sumber_tren FROM idi_meta WHERE id = 1'),
+    pool.query('SELECT kode, romawi, judul, singkat, deskripsi, skor, ikon FROM idi_aspek ORDER BY urutan ASC, kode ASC'),
+    pool.query('SELECT tahun, nilai FROM idi_tren ORDER BY tahun ASC'),
+    pool.query('SELECT id, aspek, indikator, catatan, skor, dokumen, dokumen_nama, updated_at FROM idi_indikator ORDER BY updated_at DESC')
+  ]);
+  const meta = metaRows[0] || { tahun: 2026, periode_data: 2025, skor_total: 0, sumber_tren: '' };
+  return {
+    tahun: Number(meta.tahun),
+    periodeData: Number(meta.periode_data),
+    skorTotal: Number(meta.skor_total),
+    sumberTren: meta.sumber_tren || '',
+    aspek: aspekRows.map((a) => ({
+      kode: a.kode,
+      romawi: a.romawi,
+      judul: a.judul,
+      singkat: a.singkat,
+      deskripsi: a.deskripsi,
+      skor: Number(a.skor),
+      ikon: a.ikon
+    })),
+    tren: trenRows.map((t) => ({
+      tahun: Number(t.tahun),
+      nilai: Number(t.nilai)
+    })),
+    indikator: indikatorRows.map((item) => ({
+      id: item.id,
+      aspek: item.aspek,
+      indikator: item.indikator,
+      catatan: item.catatan || '',
+      skor: Number(item.skor),
+      dokumen: item.dokumen || '',
+      dokumenNama: item.dokumen_nama || '',
+      updatedAt: new Date(item.updated_at).toISOString()
+    }))
+  };
+}
 
 async function persistAppState(state) {
   const temporaryFile = `${STATE_FILE}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
@@ -123,15 +330,33 @@ function getCookie(req, name) {
   return null;
 }
 
-function isAdmin(req) {
-  const token = getCookie(req, 'idi_sid');
-  const expiresAt = token && sessions.get(token);
-  if (!expiresAt) return false;
-  if (expiresAt < Date.now()) {
-    sessions.delete(token);
+function signSession(expiresAt) {
+  const payload = Buffer.from(JSON.stringify({ exp: expiresAt })).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySession(token) {
+  if (!token || typeof token !== 'string') return false;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return Number.isFinite(parsed.exp) && parsed.exp > Date.now();
+  } catch {
     return false;
   }
-  return true;
+}
+
+function isAdmin(req) {
+  if (!ADMIN_PASSWORD) return false;
+  return verifySession(getCookie(req, 'idi_sid'));
 }
 
 function requireAdmin(req, res, next) {
@@ -151,7 +376,7 @@ function safeEqual(actual, expected) {
 
 function setSessionCookie(res, token, maxAgeSeconds) {
   let value = `idi_sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}`;
-  if (process.env.COOKIE_SECURE === 'true') value += '; Secure';
+  if (process.env.COOKIE_SECURE === 'true' || IS_VERCEL) value += '; Secure';
   res.setHeader('Set-Cookie', value);
 }
 
@@ -176,7 +401,19 @@ function cleanName(value) {
   return String(value || '').replace(/[^\w .()\-]/g, '_').slice(0, 100);
 }
 
+function verifyHeader(header, count, mimetype) {
+  if (mimetype === 'application/pdf') return count >= 5 && header.toString('ascii', 0, 5) === '%PDF-';
+  if (mimetype === 'image/png') {
+    return count >= 8 && header.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  }
+  if (mimetype === 'image/jpeg') return count >= 3 && header.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+  return false;
+}
+
 function verifySignature(file) {
+  if (file.buffer) {
+    return verifyHeader(file.buffer.subarray(0, 12), Math.min(12, file.buffer.length), file.mimetype);
+  }
   const descriptor = fs.openSync(file.path, 'r');
   const header = Buffer.alloc(12);
   let count;
@@ -185,12 +422,7 @@ function verifySignature(file) {
   } finally {
     fs.closeSync(descriptor);
   }
-  if (file.mimetype === 'application/pdf') return header.toString('ascii', 0, 5) === '%PDF-' && count >= 5;
-  if (file.mimetype === 'image/png') {
-    return count >= 8 && header.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  }
-  if (file.mimetype === 'image/jpeg') return count >= 3 && header.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
-  return false;
+  return verifyHeader(header, count, file.mimetype);
 }
 
 const DOCUMENT_EXTENSIONS = {
@@ -199,11 +431,13 @@ const DOCUMENT_EXTENSIONS = {
   'image/jpeg': '.jpg'
 };
 const documentUpload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, callback) => callback(null, UPLOAD_DIR),
-    filename: (_req, file, callback) =>
-      callback(null, crypto.randomBytes(12).toString('hex') + DOCUMENT_EXTENSIONS[file.mimetype])
-  }),
+  storage: USE_MYSQL
+    ? multer.memoryStorage()
+    : multer.diskStorage({
+        destination: (_req, _file, callback) => callback(null, UPLOAD_DIR),
+        filename: (_req, file, callback) =>
+          callback(null, crypto.randomBytes(12).toString('hex') + DOCUMENT_EXTENSIONS[file.mimetype])
+      }),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, callback) => DOCUMENT_EXTENSIONS[file.mimetype]
     ? callback(null, true)
@@ -211,7 +445,7 @@ const documentUpload = multer({
 });
 
 function removeDocument(documentPath) {
-  if (typeof documentPath !== 'string' || !documentPath.startsWith('/uploads/idi/')) return;
+  if (USE_MYSQL || typeof documentPath !== 'string' || !documentPath.startsWith('/uploads/idi/')) return;
   const filename = path.basename(documentPath);
   fs.unlink(path.join(UPLOAD_DIR, filename), (error) => {
     if (error && error.code !== 'ENOENT') console.error(`[Dokumen E-IDI] ${error.message}`);
@@ -221,7 +455,7 @@ function removeDocument(documentPath) {
 function uploadDocument(req, res, next) {
   documentUpload.single('dokumen')(req, res, (error) => {
     if (error) {
-      if (req.file) removeDocument('/uploads/idi/' + req.file.filename);
+      if (req.file && req.file.filename) removeDocument('/uploads/idi/' + req.file.filename);
       const message = error.code === 'LIMIT_FILE_SIZE'
         ? 'Ukuran dokumen maksimal 5 MB.'
         : error.message;
@@ -230,11 +464,11 @@ function uploadDocument(req, res, next) {
     if (req.file) {
       try {
         if (!verifySignature(req.file)) {
-          removeDocument('/uploads/idi/' + req.file.filename);
+          if (req.file.filename) removeDocument('/uploads/idi/' + req.file.filename);
           return res.status(400).json({ error: 'Isi file tidak sesuai dengan format dokumen yang dipilih.' });
         }
       } catch (verificationError) {
-        removeDocument('/uploads/idi/' + req.file.filename);
+        if (req.file.filename) removeDocument('/uploads/idi/' + req.file.filename);
         return next(verificationError);
       }
     }
@@ -280,32 +514,84 @@ app.post('/api/login', (req, res) => {
   }
   loginAttempts.delete(ip);
   loginWindows.delete(ip);
-  const token = crypto.randomBytes(32).toString('hex');
-  sessions.set(token, now + SESSION_MS);
+  const token = signSession(now + SESSION_MS);
   setSessionCookie(res, token, SESSION_MS / 1000);
   res.json({ ok: true });
 });
 
-app.post('/api/logout', (req, res) => {
-  const token = getCookie(req, 'idi_sid');
-  if (token) sessions.delete(token);
+app.post('/api/logout', (_req, res) => {
   setSessionCookie(res, '', 0);
   res.json({ ok: true });
 });
 
 app.get('/api/admin/me', requireAdmin, (_req, res) => res.json({ ok: true }));
-app.get('/api/idi', (_req, res) => res.json(appState.dataset));
+app.get('/api/idi', asyncRoute(async (_req, res) => res.json(await getDataset())));
 app.get('/api/session', (req, res) => res.json({ admin: isAdmin(req) }));
+
+app.get('/api/dokumen/:id', asyncRoute(async (req, res) => {
+  if (!USE_MYSQL) return res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+  const pool = await ensureMysqlReady();
+  const [rows] = await pool.query('SELECT mime_type, filename, data FROM idi_dokumen WHERE id = ?', [req.params.id]);
+  if (!rows.length) return res.status(404).send('Dokumen tidak ditemukan.');
+  const doc = rows[0];
+  res.setHeader('Content-Type', doc.mime_type);
+  res.setHeader('Content-Disposition', `inline; filename="${cleanName(doc.filename)}"`);
+  res.send(doc.data);
+}));
 
 app.post('/api/idi/indikator', requireAdmin, uploadDocument, asyncRoute(async (req, res) => {
   const value = validateIndicator(req.body || {});
   if (value.errors.length) {
-    if (req.file) removeDocument('/uploads/idi/' + req.file.filename);
+    if (req.file && req.file.filename) removeDocument('/uploads/idi/' + req.file.filename);
     return res.status(400).json({ error: value.errors.join(' ') });
   }
+  const id = crypto.randomBytes(6).toString('hex');
+  const nowIso = new Date().toISOString();
+
+  if (USE_MYSQL) {
+    const pool = await ensureMysqlReady();
+    const conn = await pool.getConnection();
+    let documentPath = '';
+    const documentName = req.file ? cleanName(req.file.originalname) : '';
+    try {
+      await conn.beginTransaction();
+      if (req.file) {
+        const docId = crypto.randomBytes(8).toString('hex');
+        documentPath = '/api/dokumen/' + docId;
+        await conn.query(
+          'INSERT INTO idi_dokumen (id, mime_type, filename, data, created_at) VALUES (?, ?, ?, ?, ?)',
+          [docId, req.file.mimetype, documentName, req.file.buffer, toMysqlDatetime(nowIso)]
+        );
+      }
+      await conn.query(
+        'INSERT INTO idi_indikator (id, aspek, indikator, catatan, skor, dokumen, dokumen_nama, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, value.aspect, value.indicator, value.notes, value.score, documentPath, documentName, toMysqlDatetime(nowIso)]
+      );
+      await conn.query(
+        'INSERT INTO idi_audit (occurred_at, actor_ip, action, detail) VALUES (?, ?, ?, ?)',
+        [toMysqlDatetime(nowIso), req.ip || '', 'TAMBAH', `${value.indicator} (skor ${value.score})`.slice(0, 500)]
+      );
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+    return res.status(201).json({
+      id,
+      aspek: value.aspect,
+      indikator: value.indicator,
+      catatan: value.notes,
+      skor: value.score,
+      dokumen: documentPath,
+      dokumenNama: documentName,
+      updatedAt: nowIso
+    });
+  }
+
   const documentPath = req.file ? '/uploads/idi/' + req.file.filename : '';
   const documentName = req.file ? cleanName(req.file.originalname) : '';
-  const id = crypto.randomBytes(6).toString('hex');
   try {
     const indicator = await mutateDataset(
       req,
@@ -320,7 +606,7 @@ app.post('/api/idi/indikator', requireAdmin, uploadDocument, asyncRoute(async (r
           skor: value.score,
           dokumen: documentPath,
           dokumenNama: documentName,
-          updatedAt: new Date().toISOString()
+          updatedAt: nowIso
         };
         dataset.indikator.push(item);
         return item;
@@ -336,9 +622,68 @@ app.post('/api/idi/indikator', requireAdmin, uploadDocument, asyncRoute(async (r
 app.put('/api/idi/indikator/:id', requireAdmin, uploadDocument, asyncRoute(async (req, res) => {
   const value = validateIndicator(req.body || {});
   if (value.errors.length) {
-    if (req.file) removeDocument('/uploads/idi/' + req.file.filename);
+    if (req.file && req.file.filename) removeDocument('/uploads/idi/' + req.file.filename);
     return res.status(400).json({ error: value.errors.join(' ') });
   }
+  const nowIso = new Date().toISOString();
+
+  if (USE_MYSQL) {
+    const pool = await ensureMysqlReady();
+    const conn = await pool.getConnection();
+    let updatedItem;
+    try {
+      await conn.beginTransaction();
+      const [rows] = await conn.query('SELECT * FROM idi_indikator WHERE id = ? FOR UPDATE', [req.params.id]);
+      if (!rows.length) {
+        const error = new Error('Indikator tidak ditemukan.');
+        error.status = 404;
+        throw error;
+      }
+      const current = rows[0];
+      const removeOld = req.body.hapus_dokumen === 'on' && !req.file;
+      let documentPath = removeOld ? '' : current.dokumen || '';
+      let documentName = removeOld ? '' : current.dokumen_nama || '';
+      if (req.file) {
+        const docId = crypto.randomBytes(8).toString('hex');
+        documentPath = '/api/dokumen/' + docId;
+        documentName = cleanName(req.file.originalname);
+        await conn.query(
+          'INSERT INTO idi_dokumen (id, mime_type, filename, data, created_at) VALUES (?, ?, ?, ?, ?)',
+          [docId, req.file.mimetype, documentName, req.file.buffer, toMysqlDatetime(nowIso)]
+        );
+      }
+      await conn.query(
+        'UPDATE idi_indikator SET aspek = ?, indikator = ?, catatan = ?, skor = ?, dokumen = ?, dokumen_nama = ?, updated_at = ? WHERE id = ?',
+        [value.aspect, value.indicator, value.notes, value.score, documentPath, documentName, toMysqlDatetime(nowIso), req.params.id]
+      );
+      if (current.dokumen && current.dokumen !== documentPath && current.dokumen.startsWith('/api/dokumen/')) {
+        const oldDocId = path.basename(current.dokumen);
+        await conn.query('DELETE FROM idi_dokumen WHERE id = ?', [oldDocId]);
+      }
+      await conn.query(
+        'INSERT INTO idi_audit (occurred_at, actor_ip, action, detail) VALUES (?, ?, ?, ?)',
+        [toMysqlDatetime(nowIso), req.ip || '', 'UBAH', `${value.indicator} (skor diperbarui menjadi ${value.score})`.slice(0, 500)]
+      );
+      await conn.commit();
+      updatedItem = {
+        id: req.params.id,
+        aspek: value.aspect,
+        indikator: value.indicator,
+        catatan: value.notes,
+        skor: value.score,
+        dokumen: documentPath,
+        dokumenNama: documentName,
+        updatedAt: nowIso
+      };
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+    return res.json(updatedItem);
+  }
+
   const newPath = req.file ? '/uploads/idi/' + req.file.filename : '';
   try {
     const result = await mutateDataset(
@@ -366,7 +711,7 @@ app.put('/api/idi/indikator/:id', requireAdmin, uploadDocument, asyncRoute(async
           skor: value.score,
           dokumen: documentPath,
           dokumenNama: documentName,
-          updatedAt: new Date().toISOString()
+          updatedAt: nowIso
         };
         dataset.indikator[index] = item;
         return { item, oldPath: current.dokumen || '' };
@@ -381,6 +726,37 @@ app.put('/api/idi/indikator/:id', requireAdmin, uploadDocument, asyncRoute(async
 }));
 
 app.delete('/api/idi/indikator/:id', requireAdmin, asyncRoute(async (req, res) => {
+  if (USE_MYSQL) {
+    const pool = await ensureMysqlReady();
+    const conn = await pool.getConnection();
+    const nowIso = new Date().toISOString();
+    try {
+      await conn.beginTransaction();
+      const [rows] = await conn.query('SELECT id, dokumen FROM idi_indikator WHERE id = ? FOR UPDATE', [req.params.id]);
+      if (!rows.length) {
+        const error = new Error('Indikator tidak ditemukan.');
+        error.status = 404;
+        throw error;
+      }
+      const docPath = rows[0].dokumen || '';
+      await conn.query('DELETE FROM idi_indikator WHERE id = ?', [req.params.id]);
+      if (docPath.startsWith('/api/dokumen/')) {
+        await conn.query('DELETE FROM idi_dokumen WHERE id = ?', [path.basename(docPath)]);
+      }
+      await conn.query(
+        'INSERT INTO idi_audit (occurred_at, actor_ip, action, detail) VALUES (?, ?, ?, ?)',
+        [toMysqlDatetime(nowIso), req.ip || '', 'HAPUS', `Indikator ${req.params.id}`]
+      );
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+    return res.json({ ok: true });
+  }
+
   const removed = await mutateDataset(req, 'HAPUS', `Indikator ${req.params.id}`, (dataset) => {
     const index = dataset.indikator.findIndex((item) => item.id === req.params.id);
     if (index < 0) {
@@ -409,7 +785,7 @@ app.use(express.static(PUBLIC_DIR, {
     }
   }
 }));
-app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC_DIR, '404.html')));
+app.use((_req, res) => res.status(404).send('Halaman tidak ditemukan.'));
 app.use((error, req, res, next) => {
   console.error(`[HTTP ${req.method} ${req.path}] ${error.message}`);
   if (res.headersSent) return next(error);
@@ -419,4 +795,8 @@ app.use((error, req, res, next) => {
   });
 });
 
-app.listen(PORT, () => process.stdout.write(`E-IDI server listening on port ${PORT}\n`));
+if (require.main === module) {
+  app.listen(PORT, () => process.stdout.write(`E-IDI server listening on port ${PORT}\n`));
+}
+
+module.exports = app;
