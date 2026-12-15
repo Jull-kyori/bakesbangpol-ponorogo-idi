@@ -170,9 +170,12 @@
     $('#tabelKosong').classList.toggle('hidden', rows.length > 0);
     $('#indicatorTableBody').innerHTML = rows.map((item) => {
       const scoreCategory = kategori(item.skor);
+      const verifyBadge = item.dokumen
+        ? '<span class="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Terverifikasi</span>'
+        : '<span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold idi-status-medium"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>Belum terverifikasi</span>';
       const documentLink = item.dokumen
-        ? `<a href="${esc(item.dokumen)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1.5 text-xs font-semibold text-amber-800 hover:text-amber-950"><i class="fa-regular ${/\.pdf$/i.test(item.dokumen) ? 'fa-file-pdf text-red-600' : 'fa-file-image text-amber-700'} text-sm" aria-hidden="true"></i>${esc(item.dokumenNama || 'Lihat dokumen')}</a>`
-        : '<span class="text-xs text-amber-900/50">Belum ada dokumen</span>';
+        ? `<div class="space-y-1.5">${verifyBadge}<a href="${esc(item.dokumen)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1.5 text-xs font-semibold text-amber-800 hover:text-amber-950"><i class="fa-regular ${/\.pdf$/i.test(item.dokumen) ? 'fa-file-pdf text-red-600' : 'fa-file-image text-amber-700'} text-sm" aria-hidden="true"></i>${esc(item.dokumenNama || 'Lihat dokumen')}</a></div>`
+        : `<div class="space-y-1">${verifyBadge}<p class="text-xs text-amber-900/50">Belum ada data pendukung</p></div>`;
       return `<tr class="transition-colors hover:bg-amber-50/50">
         <td class="px-6 py-4 align-top font-semibold">${esc(item.aspek)}</td>
         <td class="px-6 py-4 align-top"><span class="font-bold">${esc(item.indikator)}</span><p class="mt-1 text-[11px] text-amber-900/70">${esc(item.catatan || 'Tidak ada catatan tambahan.')}</p></td>

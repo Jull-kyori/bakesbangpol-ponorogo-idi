@@ -58,9 +58,12 @@
     const tableBody = $('#indicatorTableBody');
     tableBody.innerHTML = rows.map((item) => {
       const scoreCategory = kategori(item.skor);
+      const verifyBadge = item.dokumen
+        ? '<span class="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Terverifikasi</span>'
+        : '<span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold idi-status-medium">Belum terverifikasi</span>';
       const documentLink = item.dokumen
-        ? `<a href="${esc(item.dokumen)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-primary-dark underline">${esc(item.dokumenNama || 'Lihat dokumen')}</a>`
-        : '<span class="text-slate-400">Belum ada</span>';
+        ? `<div class="space-y-1">${verifyBadge}<a href="${esc(item.dokumen)}" target="_blank" rel="noopener noreferrer" class="block font-semibold text-primary-dark underline">${esc(item.dokumenNama || 'Lihat dokumen')}</a></div>`
+        : `<div class="space-y-1">${verifyBadge}<p class="text-xs text-slate-400">Belum ada data pendukung</p></div>`;
       return `<tr class="align-top hover:bg-amber-50/60">
         <td class="px-4 py-4 font-medium">${esc(item.aspek)}</td>
         <td class="px-4 py-4"><p class="font-semibold">${esc(item.indikator)}</p><p class="mt-1 whitespace-pre-wrap text-xs text-slate-500">${esc(item.catatan || 'Tidak ada catatan.')}</p></td>
