@@ -59,16 +59,17 @@
     tableBody.innerHTML = rows.map((item) => {
       const scoreCategory = kategori(item.skor);
       const verifyBadge = item.dokumen
-        ? '<span class="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Terverifikasi</span>'
-        : '<span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold idi-status-medium">Belum terverifikasi</span>';
+        ? '<span class="inline-block shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Terverifikasi</span>'
+        : '<span class="inline-block shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold idi-status-medium">Belum terverifikasi</span>';
       const documentLink = item.dokumen
-        ? `<div class="space-y-1">${verifyBadge}<a href="${esc(item.dokumen)}" target="_blank" rel="noopener noreferrer" class="block font-semibold text-primary-dark underline">${esc(item.dokumenNama || 'Lihat dokumen')}</a></div>`
-        : `<div class="space-y-1">${verifyBadge}<p class="text-xs text-slate-400">Belum ada data pendukung</p></div>`;
+        ? `<a href="${esc(item.dokumen)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-primary-dark underline">${esc(item.dokumenNama || 'Lihat dokumen')}</a>`
+        : '<span class="text-xs text-slate-400">Belum ada data pendukung</span>';
+      const documentCell = `<div class="flex flex-wrap items-center justify-between gap-2">${documentLink}${verifyBadge}</div>`;
       return `<tr class="align-top hover:bg-amber-50/60">
         <td class="px-4 py-4 font-medium">${esc(item.aspek)}</td>
         <td class="px-4 py-4"><p class="font-semibold">${esc(item.indikator)}</p><p class="mt-1 whitespace-pre-wrap text-xs text-slate-500">${esc(item.catatan || 'Tidak ada catatan.')}</p></td>
         <td class="px-4 py-4 text-center"><span class="font-bold">${Number(item.skor).toFixed(2)}</span><span class="mt-1 block rounded-full px-2 py-0.5 text-xs font-semibold ${scoreCategory.color}">${scoreCategory.text}</span></td>
-        <td class="max-w-40 break-words px-4 py-4">${documentLink}</td>
+        <td class="break-words px-4 py-4">${documentCell}</td>
         <td class="whitespace-nowrap px-4 py-4 text-center">
           <button type="button" data-edit="${esc(item.id)}" class="rounded-lg px-3 py-2 font-semibold text-primary-dark hover:bg-amber-100" aria-label="Edit ${esc(item.indikator)}">Edit</button>
           <button type="button" data-delete="${esc(item.id)}" class="rounded-lg px-3 py-2 font-semibold text-red-700 hover:bg-red-50" aria-label="Hapus ${esc(item.indikator)}">Hapus</button>
