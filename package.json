@@ -2,6 +2,10 @@
   "name": "bakesbangpol-ponorogo-idi",
   "version": "1.0.0",
   "private": true,
+  "main": "server.js",
+  "engines": {
+    "node": ">=18"
+  },
   "description": "Aplikasi mandiri Indeks Demokrasi Indonesia Kabupaten Ponorogo",
   "scripts": {
     "start": "node server.js"

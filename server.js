@@ -17,7 +17,6 @@ if (fs.existsSync(envPath)) {
 const PORT = Number(process.env.PORT || 3100);
 const ADMIN_PASSWORD = process.env.IDI_ADMIN_PASSWORD || '';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-const IS_VERCEL = process.env.VERCEL === '1';
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(`idi-session:${ADMIN_PASSWORD}`).digest('hex');
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -42,16 +41,13 @@ if (IS_PRODUCTION) {
   if (ADMIN_PASSWORD.length < 16 || ADMIN_PASSWORD.startsWith('ganti_dengan_')) {
     throw new Error('Production requires IDI_ADMIN_PASSWORD with at least 16 characters.');
   }
-  if (process.env.COOKIE_SECURE !== 'true' && !IS_VERCEL) {
+  if (process.env.COOKIE_SECURE !== 'true') {
     throw new Error('Production requires COOKIE_SECURE=true behind HTTPS.');
   }
 }
 if (!ADMIN_PASSWORD) console.warn('[Peringatan] IDI_ADMIN_PASSWORD belum diatur; login admin dinonaktifkan.');
-if (IS_VERCEL && !USE_MYSQL) {
-  console.warn('[Peringatan] Berjalan di Vercel tanpa konfigurasi MySQL (MYSQL_URL / MYSQL_HOST). Penulisan data tidak akan tersimpan.');
-}
 
-if (!USE_MYSQL && !IS_VERCEL) {
+if (!USE_MYSQL) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
@@ -376,7 +372,7 @@ function safeEqual(actual, expected) {
 
 function setSessionCookie(res, token, maxAgeSeconds) {
   let value = `idi_sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}`;
-  if (process.env.COOKIE_SECURE === 'true' || IS_VERCEL) value += '; Secure';
+  if (process.env.COOKIE_SECURE === 'true') value += '; Secure';
   res.setHeader('Set-Cookie', value);
 }
 
@@ -795,8 +791,4 @@ app.use((error, req, res, next) => {
   });
 });
 
-if (require.main === module) {
-  app.listen(PORT, () => process.stdout.write(`E-IDI server listening on port ${PORT}\n`));
-}
-
-module.exports = app;
+app.listen(PORT, () => process.stdout.write(`E-IDI server listening on port ${PORT}\n`));
