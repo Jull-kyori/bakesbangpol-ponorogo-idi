@@ -489,6 +489,15 @@ app.post('/api/logout', (_req, res) => {
 });
 
 app.get('/api/admin/me', requireAdmin, (_req, res) => res.json({ ok: true }));
+app.get('/api/health', async (_req, res) => {
+  if (!USE_PG) return res.json({ ok: true, storage: 'json' });
+  try {
+    await ensurePgReady();
+    res.json({ ok: true, storage: 'postgres' });
+  } catch (err) {
+    res.status(500).json({ ok: false, storage: 'postgres', code: err.code || 'ERR' });
+  }
+});
 app.get('/api/idi', asyncRoute(async (_req, res) => res.json(await getDataset())));
 app.get('/api/session', (req, res) => res.json({ admin: isAdmin(req) }));
 
