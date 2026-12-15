@@ -32,7 +32,7 @@
   function kategori(skor) {
     if (skor >= 80) return { text: 'Baik', color: 'bg-emerald-100 text-emerald-800' };
     if (skor < 60) return { text: 'Kurang', color: 'bg-red-100 text-red-800' };
-    return { text: 'Sedang', color: 'bg-amber-100 text-amber-800' };
+    return { text: 'Sedang', color: 'idi-status-medium' };
   }
 
   async function loadData() {
@@ -72,7 +72,6 @@
         </td>
       </tr>`;
     }).join('');
-    if (window.FX) window.FX.reveal(tableBody.children);
   }
 
   function resetForm() {
@@ -151,8 +150,65 @@
 
   $('#btnBatal').addEventListener('click', resetForm);
   $('#btnReset').addEventListener('click', () => setTimeout(resetForm, 0));
+  let searchTimer;
   $('#filterAspek').addEventListener('change', renderTable);
-  $('#searchInput').addEventListener('input', renderTable);
+  $('#searchInput').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderTable, 120);
+  });
+
+  const navSearchBtn = $('#navSearchBtn');
+  if (navSearchBtn) {
+    navSearchBtn.addEventListener('click', () => {
+      const target = $('#dataIndikator');
+      const input = $('#searchInput');
+      const reduce = window.FX && window.FX.reduce;
+      if (target) target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      if (input) setTimeout(() => input.focus({ preventScroll: true }), reduce ? 0 : 250);
+    });
+  }
+
+  const navMenuBtn = $('#navMenuBtn');
+  const navMobileMenu = $('#navMobileMenu');
+  if (navMenuBtn && navMobileMenu) {
+    navMenuBtn.addEventListener('click', () => {
+      const nextHidden = !navMobileMenu.hidden;
+      navMobileMenu.hidden = nextHidden;
+      navMenuBtn.setAttribute('aria-expanded', String(!nextHidden));
+    });
+  }
+
+  const navLinks = Array.from(document.querySelectorAll('.idi-nav-link[data-nav-target]'));
+  function setActiveNav(targetId) {
+    navLinks.forEach((link) => {
+      link.classList.toggle('is-active', link.dataset.navTarget === targetId);
+    });
+  }
+  navLinks.forEach((link) => {
+    link.addEventListener('click', () => {
+      setActiveNav(link.dataset.navTarget);
+      if (navMobileMenu && !navMobileMenu.hidden) {
+        navMobileMenu.hidden = true;
+        if (navMenuBtn) navMenuBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  });
+
+  const trackedIds = ['ringkasan', 'kelolaForm', 'dataIndikator'];
+  if ('IntersectionObserver' in window) {
+    const navObserver = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible.length) setActiveNav(visible[0].target.id);
+    }, { rootMargin: '-25% 0px -55% 0px', threshold: 0.05 });
+
+    trackedIds.forEach((id) => {
+      const section = document.getElementById(id);
+      if (section) navObserver.observe(section);
+    });
+  }
+
   $('#logout').addEventListener('click', async () => {
     try {
       await api('/api/logout', { method: 'POST' });

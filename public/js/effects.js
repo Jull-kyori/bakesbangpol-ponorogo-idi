@@ -17,13 +17,16 @@
   toTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }));
   document.body.append(bar, toTop);
 
+  let maxScroll = Math.max(0, document.documentElement.scrollHeight - innerHeight);
   let ticking = false;
+  function updateMaxScroll() {
+    maxScroll = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+  }
   function onScroll() {
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(() => {
-      const max = document.documentElement.scrollHeight - innerHeight;
-      bar.style.transform = 'scaleX(' + (max > 0 ? Math.min(scrollY / max, 1) : 0) + ')';
+      bar.style.transform = 'scaleX(' + (maxScroll > 0 ? Math.min(scrollY / maxScroll, 1) : 0) + ')';
       const show = scrollY > 600;
       toTop.classList.toggle('hidden', !show);
       toTop.classList.toggle('flex', show);
@@ -31,6 +34,8 @@
       ticking = false;
     });
   }
+  addEventListener('resize', () => { updateMaxScroll(); onScroll(); }, { passive: true });
+  addEventListener('load', () => { updateMaxScroll(); onScroll(); }, { passive: true });
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 

@@ -399,7 +399,16 @@ app.get(['/admin', '/admin/', '/admin/index.html'], (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'admin', 'index.html'));
 });
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
-app.use(express.static(PUBLIC_DIR, { extensions: ['html'] }));
+app.use(express.static(PUBLIC_DIR, {
+  extensions: ['html'],
+  setHeaders: (res, filePath) => {
+    if (/\.(png|jpg|jpeg|svg|webp|ico)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+    } else if (/\.(css|js)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+    }
+  }
+}));
 app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC_DIR, '404.html')));
 app.use((error, req, res, next) => {
   console.error(`[HTTP ${req.method} ${req.path}] ${error.message}`);

@@ -1,0 +1,531 @@
+:root {
+  --color-primary: #176b9a;
+  --color-primary-dark: #124c70;
+  --color-accent: #16866b;
+  --color-ink: #17324d;
+  --color-cream: #f5f8fa;
+  --color-amber-50: #eef5f8;
+  --color-amber-100: #dceaf0;
+  --color-amber-200: #bfd6e1;
+  --color-amber-300: #96bdce;
+  --color-amber-400: #6a9fb6;
+  --color-amber-500: #41819f;
+  --color-amber-600: #286d8f;
+  --color-amber-700: #205a78;
+  --color-amber-800: #194861;
+  --color-amber-900: #153b52;
+  --color-amber-950: #102c3e;
+}
+
+.idi-highlight {
+  background-color: #f4c542;
+  color: #17324d;
+}
+
+.idi-highlight-text {
+  color: #f4d36a;
+}
+
+.idi-hero {
+  border-color: #124c70;
+  background-image: linear-gradient(115deg, #124c70 0%, #176b83 55%, #16866b 100%);
+  box-shadow: 0 16px 36px rgb(23 50 77 / 16%);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+#beranda,
+#kartuAspek,
+#grafik,
+#indikator,
+#ringkasan,
+#kelolaForm,
+#dataIndikator,
+#idiForm {
+  scroll-margin-top: 5.75rem;
+}
+
+#toast {
+  top: 5.5rem;
+  z-index: 70;
+}
+
+.idi-nav-wrap {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 60;
+  width: 100%;
+  max-width: 80rem;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 0 1rem;
+  pointer-events: none;
+}
+
+@media (min-width: 640px) {
+  .idi-nav-wrap {
+    padding: 0 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .idi-nav-wrap {
+    padding: 0 2rem;
+  }
+}
+
+.idi-pill-nav {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.55rem 0.45rem 0.65rem;
+  border-radius: 9999px;
+  border: 1px solid rgb(191 214 225 / 90%);
+  background-color: rgb(255 255 255 / 97%);
+  box-shadow: 0 8px 24px rgb(23 50 77 / 8%), 0 2px 6px rgb(23 50 77 / 4%);
+  animation: idiHeaderSlide 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.idi-nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.idi-logo-frame {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: 2.5rem;
+  width: 2.5rem;
+  padding: 0.25rem;
+  border-radius: 9999px;
+  border: 1px solid #dceaf0;
+  background-color: #fff;
+  box-shadow: 0 2px 8px rgb(23 50 77 / 10%);
+}
+
+.idi-logo-frame img {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+
+.idi-brand-text {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  font-size: 1rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.idi-brand-primary {
+  font-weight: 800;
+  color: #17324d;
+}
+
+.idi-brand-secondary {
+  font-weight: 500;
+  color: #526b7c;
+}
+
+.idi-brand-full {
+  display: none;
+}
+
+.idi-brand-short {
+  display: inline;
+}
+
+@media (min-width: 640px) {
+  .idi-brand-full {
+    display: inline;
+  }
+  .idi-brand-short {
+    display: none;
+  }
+}
+
+.idi-nav-links {
+  display: none;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+@media (min-width: 900px) {
+  .idi-nav-links {
+    display: flex;
+  }
+}
+
+.idi-nav-sep {
+  font-size: 0.75rem;
+  color: #96bdce;
+  user-select: none;
+}
+
+.idi-nav-link {
+  position: relative;
+  padding: 0.35rem 0.15rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #526b7c;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.idi-nav-link:hover {
+  color: #17324d;
+}
+
+.idi-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 9999px;
+  background-color: #17324d;
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.idi-nav-link.is-active {
+  font-weight: 700;
+  color: #17324d;
+}
+
+.idi-nav-link.is-active::after {
+  transform: scaleX(1);
+}
+
+.idi-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.idi-nav-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.35rem;
+  width: 2.35rem;
+  border-radius: 9999px;
+  border: 1px solid #dceaf0;
+  background-color: #fff;
+  color: #17324d;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.idi-nav-icon-btn:hover {
+  border-color: #96bdce;
+  background-color: #eef5f8;
+}
+
+.idi-nav-svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+#navPrintBtn,
+.idi-nav-hide-xs {
+  display: none;
+}
+
+@media (min-width: 480px) {
+  #navPrintBtn,
+  .idi-nav-hide-xs {
+    display: inline-flex;
+  }
+}
+
+.idi-nav-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.35rem;
+  padding: 0 1rem 0 1.1rem;
+  border: none;
+  border-radius: 9999px;
+  background-color: #17324d;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.idi-nav-cta:hover {
+  background-color: #124c70;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgb(23 50 77 / 22%);
+}
+
+.idi-nav-cta-arrow {
+  width: 0.9rem;
+  height: 0.9rem;
+  transition: transform 0.2s ease;
+}
+
+.idi-nav-cta:hover .idi-nav-cta-arrow {
+  transform: translate(1.5px, -1.5px);
+}
+
+.idi-nav-menu-toggle {
+  display: inline-flex;
+}
+
+@media (min-width: 900px) {
+  .idi-nav-menu-toggle {
+    display: none;
+  }
+}
+
+.idi-nav-mobile {
+  pointer-events: auto;
+  margin-top: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  border-radius: 1.25rem;
+  border: 1px solid rgb(191 214 225 / 90%);
+  background-color: rgb(255 255 255 / 98%);
+  box-shadow: 0 12px 28px rgb(23 50 77 / 12%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem 1.25rem;
+}
+
+.idi-nav-mobile[hidden] {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .idi-nav-mobile {
+    display: none;
+  }
+}
+
+.idi-hero-copy {
+  color: #e4f0f4;
+}
+
+.idi-score-card {
+  min-width: 190px;
+  border: 1px solid rgb(255 255 255 / 70%);
+  background: #fff;
+  color: #17324d;
+  box-shadow: 0 8px 22px rgb(10 44 62 / 16%);
+}
+
+.idi-score-label {
+  color: #526b7c;
+}
+
+.idi-score-value {
+  color: #176b9a;
+}
+
+.idi-status-good-bar {
+  background-color: #16866b;
+}
+
+.idi-status-medium {
+  border-color: #f4d36a;
+  background-color: #fff7db;
+  color: #76580d;
+}
+
+.idi-status-medium-text {
+  color: #9a7415;
+}
+
+.idi-status-medium-bar {
+  background-color: #e4b526;
+}
+
+/* ========================================================
+   ANIMASI & EFEK DINAMIS (DASHBOARD LEBIH HIDUP)
+   ======================================================== */
+
+/* 1. Bilah Progres Scroll (GPU-composited scaleX, tanpa reflow) */
+#scrollProgressBar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 3.5px;
+  background: linear-gradient(90deg, #176b9a 0%, #16866b 60%, #f4c542 100%);
+  z-index: 9999;
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* 2. Header Slide-Down & Interaksi Logo */
+@keyframes idiHeaderSlide {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.idi-logo-frame {
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
+}
+
+.idi-logo-frame:hover {
+  transform: scale(1.06) rotate(-2deg);
+  box-shadow: 0 6px 16px rgba(23, 50, 77, 0.14);
+}
+
+/* 3. Hero Banner: Entrance ringan tanpa repaint gradasi terus-menerus */
+.idi-hero {
+  position: relative;
+  overflow: hidden;
+  animation: idiHeroEntrance 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes idiHeroEntrance {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 4. Score Card: Hover ringan tanpa animasi shadow tak terbatas */
+.idi-score-card {
+  position: relative;
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
+}
+
+.idi-score-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 28px rgb(10 44 62 / 20%);
+}
+
+.idi-score-value {
+  display: inline-block;
+}
+
+/* 5. Kartu 3 Aspek Utama: Entrance ringan & isolasi layout */
+#kartuAspek > article {
+  contain: layout style;
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+#kartuAspek > article:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 24px -4px rgba(23, 50, 77, 0.1), 0 4px 10px -2px rgba(23, 50, 77, 0.06);
+  border-color: var(--color-primary-dark, #124c70);
+}
+
+#kartuAspek > article:nth-child(1) { animation: idiCardEntrance 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both; }
+#kartuAspek > article:nth-child(2) { animation: idiCardEntrance 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both; }
+#kartuAspek > article:nth-child(3) { animation: idiCardEntrance 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both; }
+
+@keyframes idiCardEntrance {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Ikon Aspek bergerak saat kartu disentuh */
+#kartuAspek > article .fa-solid {
+  transition: transform 0.25s ease;
+}
+
+#kartuAspek > article:hover .fa-solid {
+  transform: scale(1.12) rotate(-5deg);
+}
+
+/* 6. Progress Bar Aspek */
+.idi-bar-fill {
+  width: 0%;
+  transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* 7. Visualisasi Grafik & Bagian Tabel: Fade In Halus */
+main > section:nth-of-type(3) {
+  animation: idiSectionEntrance 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both;
+}
+
+main > section:nth-of-type(4) {
+  animation: idiSectionEntrance 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+}
+
+@keyframes idiSectionEntrance {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 8. Interaktivitas Tombol & Kontrol */
+button, .idi-admin-link {
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+button:hover, .idi-admin-link:hover {
+  transform: translateY(-1px);
+}
+
+button:active, .idi-admin-link:active {
+  transform: translateY(0);
+}
+
+/* Input & Filter Focus Pulse */
+#filterAspek, #searchInput {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#filterAspek:hover, #searchInput:hover {
+  border-color: #6a9fb6;
+}
+
+#filterAspek:focus, #searchInput:focus {
+  border-color: #176b9a;
+  box-shadow: 0 0 0 3px rgba(23, 107, 154, 0.16);
+  outline: none;
+}
+
+/* Baris Tabel: Hover Lembut & Isolasi Layout */
+#indicatorTableBody tr {
+  contain: layout style;
+  transition: background-color 0.15s ease;
+}
+
+#indicatorTableBody tr:hover {
+  background-color: rgba(220, 234, 240, 0.55);
+}
+
+/* 9. Aksesibilitas: Hormati prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  #scrollProgressBar {
+    display: none !important;
+  }
+}
+
+@media print {
+  .idi-nav-wrap,
+  #scrollProgressBar {
+    display: none !important;
+  }
+}
