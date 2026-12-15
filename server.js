@@ -211,8 +211,33 @@ async function ensurePgReady() {
   return pgInitPromise;
 }
 
+function round2(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function withComputedScores(dataset) {
+  const byAspect = new Map();
+  for (const item of dataset.indikator) {
+    if (!byAspect.has(item.aspek)) byAspect.set(item.aspek, []);
+    byAspect.get(item.aspek).push(Number(item.skor) || 0);
+  }
+  const aspek = dataset.aspek.map((a) => {
+    const scores = byAspect.get(a.kode) || [];
+    const avg = scores.length ? round2(scores.reduce((sum, v) => sum + v, 0) / scores.length) : 0;
+    return { ...a, skor: avg };
+  });
+  const activeAspects = aspek.filter((a) => (byAspect.get(a.kode) || []).length > 0);
+  const skorTotal = activeAspects.length
+    ? round2(activeAspects.reduce((sum, a) => sum + a.skor, 0) / activeAspects.length)
+    : 0;
+  const tren = dataset.tren.map((t) =>
+    Number(t.tahun) === Number(dataset.tahun) ? { ...t, nilai: skorTotal } : t
+  );
+  return { ...dataset, skorTotal, aspek, tren };
+}
+
 async function getDataset() {
-  if (!USE_PG) return appState.dataset;
+  if (!USE_PG) return withComputedScores(appState.dataset);
   const pool = await ensurePgReady();
   const [metaRes, aspekRes, trenRes, indikatorRes] = await Promise.all([
     pool.query('SELECT tahun, periode_data, skor_total, sumber_tren FROM idi_meta WHERE id = 1'),
@@ -221,7 +246,7 @@ async function getDataset() {
     pool.query('SELECT id, aspek, indikator, catatan, skor, dokumen, dokumen_nama, updated_at FROM idi_indikator ORDER BY updated_at DESC')
   ]);
   const meta = metaRes.rows[0] || { tahun: 2026, periode_data: 2025, skor_total: 0, sumber_tren: '' };
-  return {
+  return withComputedScores({
     tahun: Number(meta.tahun),
     periodeData: Number(meta.periode_data),
     skorTotal: Number(meta.skor_total),
@@ -249,7 +274,7 @@ async function getDataset() {
       dokumenNama: item.dokumen_nama || '',
       updatedAt: new Date(item.updated_at).toISOString()
     }))
-  };
+  });
 }
 
 async function persistAppState(state) {
