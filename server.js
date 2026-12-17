@@ -227,9 +227,13 @@ function withComputedScores(dataset) {
     return { ...a, skor: avg };
   });
   const activeAspects = aspek.filter((a) => (byAspect.get(a.kode) || []).length > 0);
-  const skorTotal = activeAspects.length
+  // Skor total mengikuti angka resmi pada laporan. Rata-rata skor aspek yang
+  // sudah dibulatkan dapat menghasilkan selisih 0,01 (81,07 vs 81,06).
+  const computedTotal = activeAspects.length
     ? round2(activeAspects.reduce((sum, a) => sum + a.skor, 0) / activeAspects.length)
     : 0;
+  const declaredTotal = Number(dataset.skorTotal);
+  const skorTotal = Number.isFinite(declaredTotal) ? round2(declaredTotal) : computedTotal;
   const tren = dataset.tren.map((t) =>
     Number(t.tahun) === Number(dataset.tahun) ? { ...t, nilai: skorTotal } : t
   );
