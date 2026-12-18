@@ -27,6 +27,25 @@ const STATE_FILE = path.join(DATA_DIR, 'idi-state.json');
 const LEGACY_AUDIT_FILE = path.join(DATA_DIR, 'idi-audit.log');
 const UPLOAD_DIR = path.join(PUBLIC_DIR, 'uploads', 'idi');
 const ASPECTS = new Set(['Kebebasan Sipil', 'Kesetaraan Politik', 'Lembaga Demokrasi']);
+const INSTANCE_DEFINITIONS = {
+  dukcapil: { nama: 'Dinas Kependudukan dan Pencatatan Sipil', envKey: 'IDI_DUKCAPIL_KEY', envOpen: 'IDI_DUKCAPIL_SESSION_OPEN' },
+  bappeda: { nama: 'Badan Perencanaan Pembangunan Daerah', envKey: 'IDI_BAPPEDA_KEY', envOpen: 'IDI_BAPPEDA_SESSION_OPEN' },
+  diskominfo: { nama: 'Dinas Komunikasi dan Informatika', envKey: 'IDI_DISKOMINFO_KEY', envOpen: 'IDI_DISKOMINFO_SESSION_OPEN' },
+  dinsos: { nama: 'Dinas Sosial', envKey: 'IDI_DINSOS_KEY', envOpen: 'IDI_DINSOS_SESSION_OPEN' },
+  disdik: { nama: 'Dinas Pendidikan', envKey: 'IDI_DISDIK_KEY', envOpen: 'IDI_DISDIK_SESSION_OPEN' }
+};
+const INSTANCE_ACCESS = new Map(Object.entries(INSTANCE_DEFINITIONS).map(([kode, definition]) => [kode, {
+  ...definition,
+  password: process.env[definition.envKey] || '',
+  sessionOpen: process.env[definition.envOpen] === 'true'
+}]));
+const DUKCAPIL_PASSWORD = INSTANCE_ACCESS.get('dukcapil').password;
+const DUKCAPIL_NAME = INSTANCE_ACCESS.get('dukcapil').nama;
+let dukcapilSessionOpen = INSTANCE_ACCESS.get('dukcapil').sessionOpen;
+const INSTANCE_ACTIVITY = new Map(Object.keys(INSTANCE_DEFINITIONS).map((kode) => [kode, { lastLoginAt: null, lastActivityAt: null }]));
+function isInstanceConfigured(instance) {
+  return Boolean(instance && instance.password && !instance.password.startsWith('ganti_dengan_'));
+}
 
 const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
 const USE_PG = Boolean(DATABASE_URL);
@@ -45,8 +64,14 @@ if (IS_PRODUCTION) {
   if (process.env.COOKIE_SECURE !== 'true' && !IS_VERCEL) {
     throw new Error('Production requires COOKIE_SECURE=true behind HTTPS.');
   }
+  for (const [kode, instance] of INSTANCE_ACCESS) {
+    if (!isInstanceConfigured(instance) || instance.password.length < 16) throw new Error(`Production requires ${instance.envKey} with at least 16 characters.`);
+  }
 }
 if (!ADMIN_PASSWORD) console.warn('[Peringatan] IDI_ADMIN_PASSWORD belum diatur; login admin dinonaktifkan.');
+for (const [kode, instance] of INSTANCE_ACCESS) {
+  if (!isInstanceConfigured(instance)) console.warn(`[Peringatan] ${instance.envKey} belum diatur atau masih placeholder; login ${instance.nama} dinonaktifkan.`);
+}
 if (IS_VERCEL && !USE_PG) {
   console.warn('[Peringatan] Berjalan di Vercel tanpa DATABASE_URL (Supabase). Penulisan data tidak akan tersimpan.');
 }
@@ -122,6 +147,12 @@ async function ensurePgReady() {
         sumber_tren VARCHAR(255) NOT NULL DEFAULT '',
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      CREATE TABLE IF NOT EXISTS idi_instansi_akses (
+        kode VARCHAR(50) PRIMARY KEY,
+        nama VARCHAR(200) NOT NULL,
+        sesi_terbuka BOOLEAN NOT NULL DEFAULT FALSE,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
       CREATE TABLE IF NOT EXISTS idi_aspek (
         kode VARCHAR(50) PRIMARY KEY,
         romawi VARCHAR(20) NOT NULL,
@@ -164,6 +195,12 @@ async function ensurePgReady() {
       );
       CREATE INDEX IF NOT EXISTS idx_idi_audit_occurred ON idi_audit(occurred_at DESC);
     `);
+    for (const [kode, instance] of INSTANCE_ACCESS) {
+      await pool.query(
+        'INSERT INTO idi_instansi_akses (kode, nama, sesi_terbuka) VALUES ($1, $2, $3) ON CONFLICT (kode) DO NOTHING',
+        [kode, instance.nama, instance.sessionOpen]
+      );
+    }
 
     const metaRes = await pool.query('SELECT id FROM idi_meta LIMIT 1');
     if (metaRes.rows.length === 0) {
@@ -352,6 +389,87 @@ function isAdmin(req) {
   return verifySession(getCookie(req, 'idi_sid'));
 }
 
+function signInstanceSession(kode, expiresAt) {
+  const payload = Buffer.from(JSON.stringify({ exp: expiresAt, instansi: kode })).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(`instance:${payload}`).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function hasInstanceToken(req, kode) {
+  const instance = INSTANCE_ACCESS.get(kode);
+  if (!isInstanceConfigured(instance)) return false;
+  const token = getCookie(req, 'idi_instansi_sid');
+  if (!token) return false;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(`instance:${payload}`).digest('base64url');
+  if (!safeEqual(sig, expected)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (parsed.instansi !== kode || !Number.isFinite(parsed.exp) || parsed.exp <= Date.now()) return false;
+    const activity = INSTANCE_ACTIVITY.get(kode);
+    if (activity) activity.lastActivityAt = new Date().toISOString();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function getInstanceSessionOpen(kode) {
+  const instance = INSTANCE_ACCESS.get(kode);
+  if (!instance) return false;
+  if (!USE_PG) return instance.sessionOpen;
+  const pool = await ensurePgReady();
+  const result = await pool.query('SELECT sesi_terbuka FROM idi_instansi_akses WHERE kode = $1', [kode]);
+  instance.sessionOpen = Boolean(result.rows[0] && result.rows[0].sesi_terbuka);
+  if (kode === 'dukcapil') dukcapilSessionOpen = instance.sessionOpen;
+  return instance.sessionOpen;
+}
+
+async function setInstanceSessionOpen(kode, open) {
+  const instance = INSTANCE_ACCESS.get(kode);
+  if (!instance) return false;
+  instance.sessionOpen = open;
+  if (kode === 'dukcapil') dukcapilSessionOpen = open;
+  if (USE_PG) {
+    const pool = await ensurePgReady();
+    await pool.query('UPDATE idi_instansi_akses SET sesi_terbuka = $1, updated_at = NOW() WHERE kode = $2', [open, kode]);
+  }
+  return open;
+}
+
+async function getDukcapilSessionOpen() {
+  dukcapilSessionOpen = await getInstanceSessionOpen('dukcapil');
+  return dukcapilSessionOpen;
+}
+
+async function setDukcapilSessionOpen(open) {
+  dukcapilSessionOpen = await setInstanceSessionOpen('dukcapil', open);
+  return dukcapilSessionOpen;
+}
+
+async function isInstance(req, kode) {
+  return (await getInstanceSessionOpen(kode)) && hasInstanceToken(req, kode);
+}
+
+function requireInstance(kode) {
+  return async (req, res, next) => {
+    try {
+      if (await isInstance(req, kode)) return next();
+      res.status(401).json({ error: (await getInstanceSessionOpen(kode)) ? 'Sesi instansi berakhir. Silakan masuk kembali.' : 'Sesi pengisian sedang dikunci oleh Bakesbangpol.' });
+    } catch (error) { next(error); }
+  };
+}
+
+async function requireDukcapil(req, res, next) {
+  try {
+    if (await isInstance(req, 'dukcapil')) return next();
+    res.status(401).json({ error: (await getInstanceSessionOpen('dukcapil')) ? 'Sesi instansi berakhir. Silakan masuk kembali.' : 'Sesi pengisian sedang dikunci oleh Bakesbangpol.' });
+  } catch (error) { next(error); }
+}
+
 function requireAdmin(req, res, next) {
   if (isAdmin(req)) return next();
   res.status(401).json({ error: 'Sesi admin berakhir. Silakan masuk kembali.' });
@@ -369,6 +487,12 @@ function safeEqual(actual, expected) {
 
 function setSessionCookie(res, token, maxAgeSeconds) {
   let value = `idi_sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}`;
+  if (process.env.COOKIE_SECURE === 'true' || IS_VERCEL) value += '; Secure';
+  res.setHeader('Set-Cookie', value);
+}
+
+function setInstanceCookie(res, token, maxAgeSeconds) {
+  let value = `idi_instansi_sid=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}`;
   if (process.env.COOKIE_SECURE === 'true' || IS_VERCEL) value += '; Secure';
   res.setHeader('Set-Cookie', value);
 }
@@ -517,6 +641,82 @@ app.post('/api/logout', (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/admin/instansi', requireAdmin, asyncRoute(async (_req, res) => {
+  const items = [];
+  for (const [kode, instance] of INSTANCE_ACCESS) {
+    const activity = INSTANCE_ACTIVITY.get(kode) || {};
+    items.push({ kode, nama: instance.nama, terbuka: await getInstanceSessionOpen(kode), dikonfigurasi: isInstanceConfigured(instance), lastLoginAt: activity.lastLoginAt, lastActivityAt: activity.lastActivityAt });
+  }
+  res.json(items);
+}));
+
+app.put('/api/admin/instansi/:kode/sesi', requireAdmin, asyncRoute(async (req, res) => {
+  const instance = INSTANCE_ACCESS.get(req.params.kode);
+  if (!instance) return res.status(404).json({ error: 'Instansi tidak ditemukan.' });
+  if (!isInstanceConfigured(instance)) return res.status(503).json({ error: `Kunci akses ${instance.nama} belum dikonfigurasi.` });
+  const terbuka = await setInstanceSessionOpen(req.params.kode, req.body && req.body.terbuka === true);
+  res.json({ kode: req.params.kode, nama: instance.nama, terbuka });
+}));
+
+app.put('/api/admin/instansi/sesi/tutup-semua', requireAdmin, asyncRoute(async (_req, res) => {
+  for (const kode of INSTANCE_ACCESS.keys()) await setInstanceSessionOpen(kode, false);
+  res.json({ ok: true, pesan: 'Semua sesi instansi berhasil dikunci.' });
+}));
+
+app.put('/api/admin/instansi/sesi/semua', requireAdmin, asyncRoute(async (req, res) => {
+  const terbuka = req.body && req.body.terbuka === true;
+  for (const [kode, instance] of INSTANCE_ACCESS) {
+    if (isInstanceConfigured(instance)) await setInstanceSessionOpen(kode, terbuka);
+  }
+  res.json({ ok: true, terbuka, pesan: terbuka ? 'Semua sesi instansi dibuka.' : 'Semua sesi instansi dikunci.' });
+}));
+
+app.post('/api/instansi/:kode/login', asyncRoute(async (req, res) => {
+  const instance = INSTANCE_ACCESS.get(req.params.kode);
+  if (!instance) return res.status(404).json({ error: 'Instansi tidak ditemukan.' });
+  if (!isInstanceConfigured(instance)) return res.status(503).json({ error: `Kunci akses ${instance.nama} belum dikonfigurasi.` });
+  if (!(await getInstanceSessionOpen(req.params.kode))) return res.status(423).json({ error: 'Sesi pengisian sedang dikunci oleh Bakesbangpol.' });
+  const key = String((req.body && req.body.key) || '');
+  if (!safeEqual(key, instance.password)) return res.status(401).json({ error: 'Kunci akses tidak sesuai.' });
+  const activity = INSTANCE_ACTIVITY.get(req.params.kode);
+  if (activity) {
+    activity.lastLoginAt = new Date().toISOString();
+    activity.lastActivityAt = activity.lastLoginAt;
+  }
+  setInstanceCookie(res, signInstanceSession(req.params.kode, Date.now() + SESSION_MS), SESSION_MS / 1000);
+  res.json({ ok: true, kode: req.params.kode, instansi: instance.nama });
+}));
+
+app.get('/api/instansi/:kode/me', (req, res, next) => requireInstance(req.params.kode)(req, res, next), asyncRoute(async (req, res) => {
+  res.json({ ok: true, kode: req.params.kode, instansi: INSTANCE_ACCESS.get(req.params.kode).nama });
+}));
+
+app.post('/api/instansi/login', asyncRoute(async (req, res) => {
+  if (!isInstanceConfigured(INSTANCE_ACCESS.get('dukcapil'))) return res.status(503).json({ error: 'Kunci akses Dukcapil belum dikonfigurasi.' });
+  if (!(await getDukcapilSessionOpen())) return res.status(423).json({ error: 'Sesi pengisian sedang dikunci oleh Bakesbangpol.' });
+  const key = String((req.body && req.body.key) || '');
+  if (!safeEqual(key, DUKCAPIL_PASSWORD)) return res.status(401).json({ error: 'Kunci akses tidak sesuai.' });
+  setInstanceCookie(res, signInstanceSession(Date.now() + SESSION_MS), SESSION_MS / 1000);
+  res.json({ ok: true, instansi: DUKCAPIL_NAME });
+}));
+
+app.post('/api/instansi/logout', (_req, res) => {
+  setInstanceCookie(res, '', 0);
+  res.json({ ok: true });
+});
+
+app.get('/api/instansi/me', requireDukcapil, (_req, res) => res.json({ ok: true, instansi: DUKCAPIL_NAME }));
+
+app.get('/api/admin/instansi/dukcapil/sesi', requireAdmin, asyncRoute(async (_req, res) => {
+  res.json({ instansi: DUKCAPIL_NAME, terbuka: await getDukcapilSessionOpen(), dikonfigurasi: isInstanceConfigured(INSTANCE_ACCESS.get('dukcapil')) });
+}));
+
+app.put('/api/admin/instansi/dukcapil/sesi', requireAdmin, asyncRoute(async (req, res) => {
+  if (!isInstanceConfigured(INSTANCE_ACCESS.get('dukcapil'))) return res.status(503).json({ error: 'Kunci akses Dukcapil belum dikonfigurasi.' });
+  await setDukcapilSessionOpen(req.body && req.body.terbuka === true);
+  res.json({ instansi: DUKCAPIL_NAME, terbuka: dukcapilSessionOpen });
+}));
+
 app.get('/api/admin/me', requireAdmin, (_req, res) => res.json({ ok: true }));
 app.get('/api/health', async (_req, res) => {
   if (!USE_PG) return res.json({ ok: true, storage: 'json' });
@@ -528,6 +728,102 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 app.get('/api/idi', asyncRoute(async (_req, res) => res.json(await getDataset())));
+
+app.get('/api/instansi/indikator', requireDukcapil, asyncRoute(async (_req, res) => {
+  const dataset = await getDataset();
+  res.json({ instansi: DUKCAPIL_NAME, periodeData: dataset.periodeData, indikator: dataset.indikator });
+}));
+
+app.put('/api/instansi/indikator/:id', requireDukcapil, asyncRoute(async (req, res) => {
+  const score = validScore(req.body && req.body.skor);
+  const notes = String((req.body && req.body.catatan) || '').trim().slice(0, 1000);
+  if (score === null) {
+    if (req.file && req.file.filename) removeDocument('/uploads/idi/' + req.file.filename);
+    return res.status(400).json({ error: 'Skor harus berada antara 0 dan 100.' });
+  }
+  const nowIso = new Date().toISOString();
+  if (USE_PG) {
+    const pool = await ensurePgReady();
+    const result = await pool.query(
+      'UPDATE idi_indikator SET skor = $1, catatan = $2, updated_at = $3 WHERE id = $4 RETURNING id, aspek, indikator, catatan, skor, dokumen, dokumen_nama, updated_at',
+      [score, notes, nowIso, req.params.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Indikator tidak ditemukan.' });
+    const item = result.rows[0];
+    await pool.query(
+      'INSERT INTO idi_audit (occurred_at, actor_ip, action, detail) VALUES ($1, $2, $3, $4)',
+      [nowIso, req.ip || '', 'UBAH', `Dukcapil memperbarui ${item.indikator} (skor ${score})`.slice(0, 500)]
+    );
+    return res.json({ ...item, skor: Number(item.skor), updatedAt: new Date(item.updated_at).toISOString(), dokumenNama: item.dokumen_nama || '' });
+  }
+  const result = await mutateDataset(req, 'UBAH', `Dukcapil memperbarui indikator ${req.params.id} (skor ${score})`, (dataset) => {
+    const item = dataset.indikator.find((row) => row.id === req.params.id);
+    if (!item) {
+      const error = new Error('Indikator tidak ditemukan.');
+      error.status = 404;
+      throw error;
+    }
+    item.skor = score;
+    item.catatan = notes;
+    item.updatedAt = nowIso;
+    return item;
+  });
+  res.json(result);
+}));
+
+app.get('/api/instansi/:kode/indikator', (req, res, next) => requireInstance(req.params.kode)(req, res, next), asyncRoute(async (req, res) => {
+  const dataset = await getDataset();
+  res.json({ kode: req.params.kode, instansi: INSTANCE_ACCESS.get(req.params.kode).nama, periodeData: dataset.periodeData, indikator: dataset.indikator });
+}));
+
+app.put('/api/instansi/:kode/indikator/:id', (req, res, next) => requireInstance(req.params.kode)(req, res, next), uploadDocument, asyncRoute(async (req, res) => {
+  const instance = INSTANCE_ACCESS.get(req.params.kode);
+  const score = validScore(req.body && req.body.skor);
+  const notes = String((req.body && req.body.catatan) || '').trim().slice(0, 1000);
+  if (score === null) {
+    if (req.file && req.file.filename) removeDocument('/uploads/idi/' + req.file.filename);
+    return res.status(400).json({ error: 'Skor harus berada antara 0 dan 100.' });
+  }
+  const nowIso = new Date().toISOString();
+  if (USE_PG) {
+    const pool = await ensurePgReady();
+    const currentResult = await pool.query('SELECT * FROM idi_indikator WHERE id = $1 FOR UPDATE', [req.params.id]);
+    if (!currentResult.rows.length) return res.status(404).json({ error: 'Indikator tidak ditemukan.' });
+    const current = currentResult.rows[0];
+    const removeOld = req.body.hapus_dokumen === 'on' && !req.file;
+    let documentPath = removeOld ? '' : current.dokumen || '';
+    let documentName = removeOld ? '' : current.dokumen_nama || '';
+    if (req.file) {
+      const docId = crypto.randomBytes(8).toString('hex');
+      documentPath = '/api/dokumen/' + docId;
+      documentName = cleanName(req.file.originalname);
+      await pool.query('INSERT INTO idi_dokumen (id, mime_type, filename, data, created_at) VALUES ($1, $2, $3, $4, $5)', [docId, req.file.mimetype, documentName, req.file.buffer, nowIso]);
+    }
+    const result = await pool.query(
+      'UPDATE idi_indikator SET skor = $1, catatan = $2, dokumen = $3, dokumen_nama = $4, updated_at = $5 WHERE id = $6 RETURNING id, aspek, indikator, catatan, skor, dokumen, dokumen_nama, updated_at',
+      [score, notes, documentPath, documentName, nowIso, req.params.id]
+    );
+    if (current.dokumen && current.dokumen !== documentPath && current.dokumen.startsWith('/api/dokumen/')) await pool.query('DELETE FROM idi_dokumen WHERE id = $1', [path.basename(current.dokumen)]);
+    const item = result.rows[0];
+    await pool.query('INSERT INTO idi_audit (occurred_at, actor_ip, action, detail) VALUES ($1, $2, $3, $4)', [nowIso, req.ip || '', 'UBAH', `${instance.nama} memperbarui ${item.indikator} (skor ${score})`.slice(0, 500)]);
+    return res.json({ ...item, skor: Number(item.skor), updatedAt: new Date(item.updated_at).toISOString(), dokumenNama: item.dokumen_nama || '' });
+  }
+  const newPath = req.file ? '/uploads/idi/' + req.file.filename : '';
+  const result = await mutateDataset(req, 'UBAH', `${instance.nama} memperbarui indikator ${req.params.id} (skor ${score})`, (dataset) => {
+    const item = dataset.indikator.find((row) => row.id === req.params.id);
+    if (!item) { const error = new Error('Indikator tidak ditemukan.'); error.status = 404; throw error; }
+    const oldPath = item.dokumen || '';
+    item.skor = score;
+    item.catatan = notes;
+    const removeOld = req.body.hapus_dokumen === 'on' && !req.file;
+    item.dokumen = req.file ? newPath : removeOld ? '' : item.dokumen || '';
+    item.dokumenNama = req.file ? cleanName(req.file.originalname) : removeOld ? '' : item.dokumenNama || '';
+    item.updatedAt = nowIso;
+    return { item, oldPath };
+  });
+  if (result.oldPath && result.oldPath !== result.item.dokumen) removeDocument(result.oldPath);
+  res.json(result.item);
+}));
 app.get('/api/session', (req, res) => res.json({ admin: isAdmin(req) }));
 
 app.get('/api/dokumen/:id', asyncRoute(async (req, res) => {
@@ -775,6 +1071,19 @@ app.delete('/api/idi/indikator/:id', requireAdmin, asyncRoute(async (req, res) =
 app.get(['/admin', '/admin/', '/admin/index.html'], (req, res) => {
   if (!isAdmin(req)) return res.redirect('/admin/login.html?next=%2Fadmin%2F');
   res.sendFile(path.join(PUBLIC_DIR, 'admin', 'index.html'));
+});
+app.get(['/instansi', '/instansi/', '/instansi/index.html'], async (req, res, next) => {
+  try {
+    if (!(await isDukcapil(req))) return res.redirect('/instansi/login.html?next=%2Finstansi%2F');
+  } catch (error) { return next(error); }
+  res.sendFile(path.join(PUBLIC_DIR, 'instansi', 'index.html'));
+});
+app.get('/instansi/:kode', async (req, res, next) => {
+  if (!INSTANCE_ACCESS.has(req.params.kode)) return next();
+  try {
+    if (!(await isInstance(req, req.params.kode))) return res.redirect(`/instansi/login.html?kode=${encodeURIComponent(req.params.kode)}`);
+  } catch (error) { return next(error); }
+  res.sendFile(path.join(PUBLIC_DIR, 'instansi', 'index.html'));
 });
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint tidak ditemukan.' }));
 app.use(express.static(PUBLIC_DIR, {

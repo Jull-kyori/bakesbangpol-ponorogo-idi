@@ -32,6 +32,10 @@ Situs tersedia di `http://localhost:3100/`; panel pengelola di `http://localhost
    - `NODE_ENV` = `production` *(atau `development`)*
 3. Deploy lewat Vercel. Tabel PostgreSQL dan 22 data awal dari `data/idi.json` akan dibuat otomatis saat pertama kali diakses *(atau bisa diimpor manual lewat Supabase SQL Editor menggunakan [database/schema.sql](database/schema.sql) dan [database/seed.sql](database/seed.sql))*. Dokumen unggahan (maks. 5 MB) disimpan di tabel `idi_dokumen` dan disajikan melalui `/api/dokumen/:id`.
 
+## Portal instansi (contoh Dukcapil)
+
+Contoh alur pengumpulan tersedia untuk Dukcapil, Bappeda, Diskominfo, Dinsos, dan Dinas Pendidikan melalui `/instansi/{kode}`. Admin membuka atau mengunci sesi masing-masing dari panel admin. Setiap kunci dikonfigurasi melalui environment variable masing-masing; instansi hanya dapat mengubah skor dan catatan indikator, sedangkan master indikator tetap dikelola Bakesbangpol. Atur semua `*_SESSION_OPEN=false` sebagai kondisi awal yang aman.
+
 ## Mode Lokal Tanpa Database
 
 Jika `DATABASE_URL` tidak diisi, aplikasi otomatis memakai `data/idi.json` sebagai data awal, menyimpan perubahan ke `data/idi-state.json`, dan mengunggah dokumen ke `public/uploads/idi/`.

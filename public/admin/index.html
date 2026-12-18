@@ -96,6 +96,12 @@
       </article>
     </section>
 
+    <section class="rounded-2xl border border-blue-200 bg-white p-5 shadow-sm" data-reveal>
+      <div><p class="text-xs font-bold uppercase tracking-wider text-blue-700">Akses instansi</p><h2 class="mt-1 text-lg font-bold">Sesi pengisian instansi</h2><p class="mt-1 text-sm text-slate-600">Buka atau kunci sesi setiap instansi sesuai jadwal pengumpulan data.</p></div>
+      <div class="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4"><div><p class="text-xs font-bold uppercase tracking-wide text-amber-900">Kontrol cepat</p><p class="mt-1 text-sm font-semibold text-ink">Buka/tutup semua sesi instansi</p><p id="statusSemuaSesi" class="mt-1 text-xs text-slate-600">Memuat status...</p></div><label class="inline-flex cursor-pointer items-center gap-3"><span class="text-sm font-bold text-slate-600">OFF</span><input id="toggleSemuaSesi" type="checkbox" class="peer sr-only" /><span class="relative h-7 w-14 rounded-full bg-slate-300 transition peer-checked:bg-emerald-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-400 after:absolute after:left-1 after:top-1 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-all peer-checked:after:translate-x-7"></span><span class="text-sm font-bold text-emerald-700">ON</span></label></div>
+      <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200"><table class="w-full min-w-[720px] text-left text-sm"><thead class="bg-slate-50 text-xs uppercase text-slate-600"><tr><th class="px-4 py-3">Instansi</th><th class="px-4 py-3">Sesi</th><th class="px-4 py-3">Aktivitas terakhir</th><th class="px-4 py-3 text-right">Akses</th></tr></thead><tbody id="instansiMonitoring" class="divide-y divide-slate-100"></tbody></table></div>
+    </section>
+
     <section class="grid items-start gap-8 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.4fr)]" data-reveal>
       <div id="kelolaForm">
       <form id="idiForm" class="space-y-5 rounded-2xl border border-amber-200 bg-white p-5 shadow-sm sm:p-7">
@@ -139,12 +145,25 @@
           </label>
         </div>
         <div class="flex flex-wrap justify-end gap-3 border-t border-amber-100 pt-4">
-          <button id="btnBatal" type="button" class="hidden rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-ink/20 hover:bg-cream">Batal edit</button>
           <button id="btnReset" type="reset" class="rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-ink/20 hover:bg-cream">Reset</button>
           <button id="btnSimpan" class="rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-ink hover:bg-accent hover:text-white">
             <span>Simpan indikator</span>
           </button>
         </div>
+      </form>
+      <form id="editForm" class="mt-6 hidden space-y-5 rounded-2xl border border-blue-200 bg-white p-5 shadow-sm sm:p-7">
+        <div class="border-b border-blue-100 pb-4">
+          <p class="text-xs font-bold uppercase tracking-wider text-blue-700">Alur perubahan data</p>
+          <h2 class="mt-1 text-xl font-bold">Edit indikator</h2>
+          <p class="mt-1 text-sm text-slate-600">Form ini terpisah dari penambahan indikator. Pilih Edit pada tabel untuk memuat data.</p>
+        </div>
+        <div><label for="editAspek" class="text-sm font-semibold text-ink">Aspek IDI *</label><select id="editAspek" name="aspek" required class="mt-1 w-full rounded-lg border border-ink/20 bg-white px-3 py-2.5"><option value="">Pilih aspek</option><option value="Kebebasan Sipil">Aspek I: Kebebasan Sipil</option><option value="Kesetaraan Politik">Aspek II: Kesetaraan Politik</option><option value="Lembaga Demokrasi">Aspek III: Kapasitas Lembaga Demokrasi</option></select></div>
+        <div><label for="editIndikator" class="text-sm font-semibold text-ink">Indikator / variabel *</label><input id="editIndikator" name="indikator" required maxlength="200" class="mt-1 w-full rounded-lg border border-ink/20 px-3 py-2.5" /></div>
+        <div><label for="editSkor" class="text-sm font-semibold text-ink">Nilai skor (0-100) *</label><input id="editSkor" name="skor" type="number" step="0.01" min="0" max="100" required class="mt-1 w-full rounded-lg border border-ink/20 px-3 py-2.5" /></div>
+        <div><label for="editCatatan" class="text-sm font-semibold text-ink">Catatan evaluasi dan dasar data</label><textarea id="editCatatan" name="catatan" rows="4" maxlength="1000" class="mt-1 w-full rounded-lg border border-ink/20 px-3 py-2.5"></textarea></div>
+        <div><label for="editDokumen" class="text-sm font-semibold text-ink">Dokumen bukti (PDF, PNG, JPG; maks. 5 MB)</label><input id="editDokumen" name="dokumen" type="file" accept="application/pdf,image/png,image/jpeg" class="mt-1 w-full rounded-lg border border-dashed border-ink/25 bg-cream p-3 text-sm" /><p class="mt-1 text-xs text-slate-500">Kosongkan jika dokumen lama tetap digunakan.</p><label class="mt-2 flex items-center gap-2 text-sm"><input id="editHapusDokumen" type="checkbox" name="hapus_dokumen" /> Hapus dokumen lama</label></div>
+        <div class="rounded-xl bg-blue-50 p-4"><label for="editTerms" class="flex items-start gap-3 text-sm leading-relaxed text-blue-950"><input id="editTerms" type="checkbox" required class="mt-1 h-4 w-4 shrink-0" /><span>Saya memastikan perubahan data telah diverifikasi dan dapat dipertanggungjawabkan.</span></label></div>
+        <div class="flex justify-end gap-3 border-t border-blue-100 pt-4"><button id="btnBatal" type="button" class="rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-ink/20 hover:bg-cream">Tutup edit</button><button class="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-800">Simpan perubahan</button></div>
       </form>
       </div>
 

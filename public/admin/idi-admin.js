@@ -3,6 +3,7 @@
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g,
     (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
   const form = $('#idiForm');
+  const editForm = $('#editForm');
   let data = { indikator: [] };
   let editingId = null;
   let toastTimer;
@@ -46,6 +47,18 @@
     renderTable();
   }
 
+  async function loadInstanceSessions() {
+    const result = await api('/api/admin/instansi');
+    const configured = result.filter((item) => item.dikonfigurasi);
+    const allOpen = configured.length > 0 && configured.every((item) => item.terbuka);
+    $('#toggleSemuaSesi').checked = allOpen;
+    $('#statusSemuaSesi').textContent = allOpen ? 'Status semua sesi: TERBUKA' : 'Status semua sesi: TERKUNCI / sebagian terkunci';
+    $('#instansiMonitoring').innerHTML = result.map((item) => {
+      const activity = item.lastActivityAt ? new Date(item.lastActivityAt).toLocaleString('id-ID') : 'Belum ada aktivitas';
+      return `<tr><td class="px-4 py-3 font-semibold">${esc(item.nama)}</td><td class="px-4 py-3"><span class="rounded-full px-2.5 py-1 text-xs font-bold ${item.terbuka ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}">${item.terbuka ? 'ON / Terbuka' : 'OFF / Terkunci'}</span></td><td class="px-4 py-3 text-xs text-slate-500">${esc(activity)}</td><td class="px-4 py-3 text-right"><button type="button" data-instance-login="${esc(item.kode)}" ${item.dikonfigurasi ? '' : 'disabled'} class="rounded-lg border border-primary px-3 py-1.5 text-xs font-bold text-primary-dark hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50">Buka login</button></td></tr>`;
+    }).join('');
+  }
+
   function renderTable() {
     const aspect = $('#filterAspek').value;
     const query = $('#searchInput').value.trim().toLowerCase();
@@ -80,32 +93,23 @@
 
   function resetForm() {
     editingId = null;
-    form.reset();
-    $('#formJudul').textContent = 'Tambah indikator E-IDI';
-    $('#btnSimpan span').textContent = 'Simpan indikator';
-    $('#btnBatal').classList.add('hidden');
-    $('#hapusDokWrap').classList.add('hidden');
-    $('#docHelp').classList.add('hidden');
+    editForm.reset();
+    editForm.classList.add('hidden');
   }
 
   function beginEdit(id) {
     const item = data.indikator.find((row) => row.id === id);
     if (!item) return;
     editingId = item.id;
-    form.reset();
-    $('#formAspek').value = item.aspek;
-    $('#formIndikator').value = item.indikator;
-    $('#formSkor').value = item.skor;
-    $('#formCatatan').value = item.catatan || '';
-    $('#formJudul').textContent = 'Edit indikator';
-    $('#btnSimpan span').textContent = 'Simpan perubahan';
-    $('#btnBatal').classList.remove('hidden');
-    $('#hapusDokWrap').classList.toggle('hidden', !item.dokumen);
-    $('#docHelp').classList.toggle('hidden', !item.dokumen);
-    form.removeAttribute('data-motion');
-    requestAnimationFrame(() => form.setAttribute('data-motion', 'enter'));
-    form.scrollIntoView({ behavior: window.FX && window.FX.reduce ? 'auto' : 'smooth', block: 'start' });
-    $('#formAspek').focus({ preventScroll: true });
+    editForm.reset();
+    $('#editAspek').value = item.aspek;
+    $('#editIndikator').value = item.indikator;
+    $('#editSkor').value = item.skor;
+    $('#editCatatan').value = item.catatan || '';
+    $('#editHapusDokumen').checked = false;
+    editForm.classList.remove('hidden');
+    editForm.scrollIntoView({ behavior: window.FX && window.FX.reduce ? 'auto' : 'smooth', block: 'start' });
+    $('#editAspek').focus({ preventScroll: true });
   }
 
   $('#indicatorTableBody').addEventListener('click', async (event) => {
@@ -125,35 +129,41 @@
     }
   });
 
-  form.addEventListener('submit', async (event) => {
+  async function submitForm(event, targetForm, endpoint, method, successMessage) {
     event.preventDefault();
-    const button = $('#btnSimpan');
-    const buttonLabel = button.querySelector('span');
+    const button = targetForm.querySelector('button[type="submit"]') || targetForm.querySelector('button:not([type])');
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
-    buttonLabel.textContent = 'Menyimpan...';
     try {
-      const endpoint = editingId
-        ? '/api/idi/indikator/' + encodeURIComponent(editingId)
-        : '/api/idi/indikator';
-      const result = await api(endpoint, {
-        method: editingId ? 'PUT' : 'POST',
-        body: new FormData(form)
-      });
-      resetForm();
+      const result = await api(endpoint, { method, body: new FormData(targetForm) });
+      if (method === 'PUT') resetForm(); else targetForm.reset();
       await loadData();
-      toast(`Data indikator "${result.indikator}" berhasil disimpan.`, true);
+      toast(`${successMessage} "${result.indikator}" berhasil.`, true);
     } catch (error) {
       toast(error.message, false);
     } finally {
       button.disabled = false;
       button.removeAttribute('aria-busy');
-      buttonLabel.textContent = editingId ? 'Simpan perubahan' : 'Simpan indikator';
+      button.textContent = method === 'PUT' ? 'Simpan perubahan' : 'Simpan indikator';
     }
-  });
+  }
+
+  form.addEventListener('submit', (event) => submitForm(event, form, '/api/idi/indikator', 'POST', 'Indikator baru'));
+  editForm.addEventListener('submit', (event) => submitForm(event, editForm, '/api/idi/indikator/' + encodeURIComponent(editingId), 'PUT', 'Perubahan indikator'));
 
   $('#btnBatal').addEventListener('click', resetForm);
-  $('#btnReset').addEventListener('click', () => setTimeout(resetForm, 0));
+  $('#toggleSemuaSesi').addEventListener('change', async (event) => {
+    const terbuka = event.target.checked;
+    if (!confirm(terbuka ? 'Buka semua sesi instansi sekarang?' : 'Kunci semua sesi instansi sekarang? Instansi yang sedang mengisi akan langsung terputus.')) { event.target.checked = !terbuka; return; }
+    event.target.disabled = true;
+    try { await api('/api/admin/instansi/sesi/semua', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ terbuka }) }); await loadInstanceSessions(); toast(terbuka ? 'Semua sesi instansi dibuka.' : 'Semua sesi instansi dikunci.', true); }
+    catch (error) { event.target.checked = !terbuka; toast(error.message, false); }
+    finally { event.target.disabled = false; }
+  });
+  $('#instansiMonitoring').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-instance-login]');
+    if (button) window.open('/instansi/login.html?kode=' + encodeURIComponent(button.dataset.instanceLogin), '_blank', 'noopener');
+  });
   let searchTimer;
   $('#filterAspek').addEventListener('change', renderTable);
   $('#searchInput').addEventListener('input', () => {
@@ -225,7 +235,7 @@
   (async function init() {
     try {
       await api('/api/admin/me');
-      await loadData();
+      await Promise.all([loadData(), loadInstanceSessions()]);
     } catch (error) {
       if (!location.pathname.endsWith('/login.html')) toast(error.message, false);
     }

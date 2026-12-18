@@ -8,7 +8,18 @@
   <link rel="stylesheet" href="/css/output.css" />
   <link rel="stylesheet" href="/css/palette.css" />
 </head>
-<body class="flex min-h-screen items-center justify-center bg-cream px-6 text-slate-800 antialiased">
+<body class="relative flex min-h-screen items-center justify-center bg-cream px-6 text-slate-800 antialiased">
+  <details class="absolute right-6 top-5 z-10">
+    <summary class="cursor-pointer list-none rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-bold text-primary-dark shadow-sm hover:bg-amber-50">Login Instansi <span class="ml-1 text-xs">▾</span></summary>
+    <div class="absolute right-0 mt-2 w-64 rounded-xl border border-amber-200 bg-white p-2 shadow-lg">
+      <p class="px-3 py-2 text-xs font-bold uppercase tracking-wide text-slate-500">Pilih portal instansi</p>
+      <a href="/instansi/login.html?kode=dukcapil" target="_blank" rel="noopener" class="block rounded-lg px-3 py-2 text-sm font-semibold hover:bg-amber-50">Dukcapil</a>
+      <a href="/instansi/login.html?kode=bappeda" target="_blank" rel="noopener" class="block rounded-lg px-3 py-2 text-sm font-semibold hover:bg-amber-50">Bappeda</a>
+      <a href="/instansi/login.html?kode=diskominfo" target="_blank" rel="noopener" class="block rounded-lg px-3 py-2 text-sm font-semibold hover:bg-amber-50">Diskominfo</a>
+      <a href="/instansi/login.html?kode=dinsos" target="_blank" rel="noopener" class="block rounded-lg px-3 py-2 text-sm font-semibold hover:bg-amber-50">Dinas Sosial</a>
+      <a href="/instansi/login.html?kode=disdik" target="_blank" rel="noopener" class="block rounded-lg px-3 py-2 text-sm font-semibold hover:bg-amber-50">Dinas Pendidikan</a>
+    </div>
+  </details>
   <main class="w-full max-w-sm rounded-xl bg-white p-8 ring-1 ring-ink/10" data-motion="enter">
     <h1 class="text-2xl font-bold text-ink">Masuk admin E-IDI</h1>
     <p class="mt-1 text-sm text-slate-600">Khusus pengelola data Indeks Demokrasi Indonesia.</p>

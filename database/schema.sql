@@ -9,6 +9,21 @@ CREATE TABLE IF NOT EXISTS idi_meta (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS idi_instansi_akses (
+  kode VARCHAR(50) PRIMARY KEY,
+  nama VARCHAR(200) NOT NULL,
+  sesi_terbuka BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO idi_instansi_akses (kode, nama, sesi_terbuka) VALUES
+  ('dukcapil', 'Dinas Kependudukan dan Pencatatan Sipil', FALSE),
+  ('bappeda', 'Badan Perencanaan Pembangunan Daerah', FALSE),
+  ('diskominfo', 'Dinas Komunikasi dan Informatika', FALSE),
+  ('dinsos', 'Dinas Sosial', FALSE),
+  ('disdik', 'Dinas Pendidikan', FALSE)
+ON CONFLICT (kode) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS idi_aspek (
   kode VARCHAR(50) PRIMARY KEY,
   romawi VARCHAR(20) NOT NULL,

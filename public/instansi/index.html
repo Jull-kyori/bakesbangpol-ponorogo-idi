@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Pengisian Data Instansi | E-IDI Ponorogo</title>
+  <link rel="stylesheet" href="/css/output.css" />
+  <link rel="stylesheet" href="/css/palette.css" />
+</head>
+<body class="min-h-screen bg-cream text-ink antialiased">
+  <header class="idi-nav-wrap">
+    <nav class="idi-pill-nav" aria-label="Navigasi portal instansi">
+      <a href="/instansi/" class="idi-nav-brand"><span class="idi-logo-frame"><img src="/images/logo-ponorogo.png" alt="Lambang Kabupaten Ponorogo" width="40" height="40" decoding="async" /></span><span class="idi-brand-text"><strong class="idi-brand-primary"><span class="idi-brand-full">Portal E-IDI</span><span class="idi-brand-short">E-IDI</span></strong><span id="instansiNama" class="idi-brand-secondary">Instansi</span></span></a>
+      <div class="idi-nav-links"><a href="#ringkasan" class="idi-nav-link is-active">Ringkasan</a><span class="idi-nav-sep" aria-hidden="true">/</span><a href="#pengisian" class="idi-nav-link">Pengisian Data</a><span class="idi-nav-sep" aria-hidden="true">/</span><a href="/" class="idi-nav-link">Halaman Publik</a></div>
+      <div class="idi-nav-actions"><a href="/" class="idi-nav-icon-btn idi-nav-hide-xs" title="Halaman publik" aria-label="Halaman publik">↗</a><button id="logout" class="idi-nav-cta" type="button"><span>KELUAR</span><span aria-hidden="true">→</span></button></div>
+    </nav>
+  </header>
+  <main class="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+    <section id="ringkasan" class="flex flex-wrap items-end justify-between gap-4" data-reveal><div><p class="text-xs font-bold uppercase tracking-wider text-primary-dark">Portal pengumpulan data</p><h1 class="mt-1 font-display text-2xl font-bold text-ink sm:text-3xl">Pengisian Indikator E-IDI</h1><p class="mt-2 max-w-2xl text-sm text-slate-600">Lengkapi nilai dan catatan indikator sesuai data resmi instansi. Setiap perubahan akan tercatat dalam audit E-IDI.</p></div><div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-right"><p class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Status sesi</p><p class="mt-1 text-sm font-bold text-emerald-800">Terbuka untuk pengisian</p></div></section>
+    <section class="grid gap-4 sm:grid-cols-3" data-reveal><article class="rounded-xl border border-amber-200 bg-white p-5 shadow-sm"><p class="text-sm font-semibold text-slate-500">Instansi pengisi</p><p id="instansiNamaKartu" class="mt-2 text-lg font-bold text-ink">-</p></article><article class="rounded-xl border border-amber-200 bg-white p-5 shadow-sm"><p class="text-sm font-semibold text-slate-500">Periode data</p><p id="periodeKartu" class="mt-2 text-2xl font-bold text-ink">-</p></article><article class="rounded-xl border border-amber-200 bg-white p-5 shadow-sm"><p class="text-sm font-semibold text-slate-500">Jumlah indikator</p><p id="jumlahKartu" class="mt-2 text-2xl font-bold text-ink">-</p></article></section>
+    <section id="pengisian" class="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm" data-reveal><div class="flex flex-wrap items-center justify-between gap-3 border-b border-amber-100 bg-amber-50/60 p-5"><div><p class="text-xs font-bold uppercase tracking-wider text-primary-dark">Form pengumpulan</p><h2 class="mt-1 text-lg font-bold">Indikator yang perlu diisi</h2><p id="periode" class="text-sm text-slate-600"></p></div><span class="rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800">Mode instansi</span></div><div id="list" class="divide-y divide-amber-100"></div><p id="empty" class="hidden p-8 text-center text-sm text-slate-500">Belum ada indikator.</p></section>
+  </main>
+  <div id="toast" class="fixed right-4 top-4 z-50 hidden rounded-lg px-4 py-3 text-sm font-semibold shadow-lg"></div>
+  <script src="/instansi/instansi.js"></script>
+</body>
+</html>
